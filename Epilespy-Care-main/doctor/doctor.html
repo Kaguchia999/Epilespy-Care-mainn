@@ -3,91 +3,134 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Consultation Summaries | Epilepsy Care System</title>
+    <title>Doctor Dashboard | Epilepsy Care System</title>
     <link rel="stylesheet" href="../css/style.css">
+    <style>
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .stat-card {
+            background-color: #ffffff;
+            border: 1px solid #e2d8f0;
+            border-left: 4px solid #6b3fa0;
+            border-radius: 10px;
+            padding: 18px 20px;
+        }
+        .stat-card h3 {
+            margin: 0 0 6px 0;
+            font-size: 14px;
+            color: #5b526d;
+            font-weight: 600;
+        }
+        .stat-card .stat-value {
+            font-size: 28px;
+            font-weight: 700;
+            color: #2e1f47;
+        }
+        .btn-sm {
+            padding: 6px 12px;
+            border: none;
+            border-radius: 6px;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+            margin-right: 6px;
+        }
+        .btn-view {
+            background-color: #f2ecf9;
+            color: #522d80;
+            border: 1px solid #d8c8ee;
+        }
+        .btn-note {
+            background-color: #6b3fa0;
+            color: #ffffff;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: capitalize;
+            background-color: #eaf7ef;
+            color: #1e7e34;
+        }
+        .status-badge.inactive {
+            background-color: #fdecea;
+            color: #b71c1c;
+        }
+    </style>
 </head>
 
 <body class="sub-page">
 
     <header>
-        <h2>Epilepsy Care Doctor</h2>
+        <h2>Epilepsy Care </h2>
         <nav>
             <a href="../index.html">Home</a>
             <a href="doctor.html">Dashboard</a>
             <a href="shared-summaries.html">Shared Summaries</a>
             <a href="consultation-summaries.html">Consultation Notes</a>
+            <a href="login.html" id="logoutBtn">Logout</a>
         </nav>
     </header>
 
     <main class="container">
 
         <section class="page-heading">
-            <h1>Consultation Summaries</h1>
-            <p>Document clinical assessments, medication adjustments, and follow-up schedules after reviewing patient records.</p>
+            <h1>Doctor Dashboard</h1>
+            <p id="welcomeText">Review patient records, monitor seizure activity, and manage clinical consultations.</p>
+        </section>
+
+        <section class="stats-grid">
+            <div class="stat-card">
+                <h3>Total Patients</h3>
+                <div class="stat-value" id="totalPatientsCount">0</div>
+            </div>
+            <div class="stat-card">
+                <h3>Total Seizures Logged</h3>
+                <div class="stat-value" id="totalSeizuresCount">0</div>
+            </div>
+            <div class="stat-card">
+                <h3>Consultation Notes</h3>
+                <div class="stat-value" id="totalConsultationsCount">0</div>
+            </div>
         </section>
 
         <section class="card">
-            <h2>New Consultation Summary</h2>
+            <h2>Patient Directory</h2>
 
-            <form id="consultationForm">
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="consultPatient">Patient</label>
-                        <select id="consultPatient" required>
-                            <option value="">Loading patients...</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="consultDate">Consultation Date</label>
-                        <input type="date" id="consultDate" required>
-                    </div>
-                </div>
-
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="diagnosis">Clinical Assessment / Findings</label>
-                        <input type="text" id="diagnosis" placeholder="e.g. Seizure frequency improved on current dose" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="followUpDate">Next Follow-Up Date (Optional)</label>
-                        <input type="date" id="followUpDate">
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label for="treatmentPlan">Treatment &amp; Medication Plan</label>
-                    <textarea id="treatmentPlan" placeholder="Specify dosage adjustments, new prescriptions, or lifestyle advice"></textarea>
-                </div>
-
-                <div class="form-group">
-                    <label for="consultNotes">Additional Clinical Notes</label>
-                    <textarea id="consultNotes" placeholder="Enter any extra notes for follow-up reference"></textarea>
-                </div>
-
-                <button type="submit" class="btn">Save Consultation Summary</button>
-            </form>
-        </section>
-
-        <section class="card">
-            <h2>Saved Consultation Records</h2>
+            <input
+                type="search"
+                id="patientDirectorySearch"
+                class="search-box"
+                placeholder="Search patients by name, email, or phone..."
+                autocomplete="off"
+                style="margin-bottom: 14px;"
+            >
 
             <div class="table-container">
                 <table>
                     <thead>
                         <tr>
-                            <th>Date</th>
-                            <th>Patient</th>
-                            <th>Assessment</th>
-                            <th>Treatment Plan</th>
-                            <th>Follow-Up</th>
-                            <th>Doctor</th>
+                            <th>Patient Name</th>
+                            <th>Email</th>
+                            <th>Phone</th>
+                            <th>Active Meds</th>
+                            <th>Seizures</th>
+                            <th>Status</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
-                    <tbody id="consultationsTableBody">
+                    <tbody id="patientsTableBody">
                         <tr>
-                            <td colspan="6" class="empty-message">Loading consultation records...</td>
+                            <td colspan="7" class="empty-message">Loading patients...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -103,107 +146,97 @@
     <script>
         const API_BASE = "http://127.0.0.1:5000";
 
-        const consultForm = document.getElementById("consultationForm");
-        const consultPatient = document.getElementById("consultPatient");
-        const consultDate = document.getElementById("consultDate");
-        const consultationsTableBody = document.getElementById("consultationsTableBody");
+        const welcomeText = document.getElementById("welcomeText");
+        const totalPatientsCount = document.getElementById("totalPatientsCount");
+        const totalSeizuresCount = document.getElementById("totalSeizuresCount");
+        const totalConsultationsCount = document.getElementById("totalConsultationsCount");
+        const patientDirectorySearch = document.getElementById("patientDirectorySearch");
+        const patientsTableBody = document.getElementById("patientsTableBody");
 
-        consultDate.value = new Date().toISOString().split("T")[0];
+        let allPatients = [];
 
-        async function loadPatientsDropdown() {
-            try {
-                const response = await fetch(`${API_BASE}/api/doctor/overview`);
-                const data = await response.json();
-
-                consultPatient.innerHTML =
-                    '<option value="">-- Select a patient --</option>' +
-                    data.patients.map(p =>
-                        `<option value="${p.patient_id}">${p.full_name} (${p.email})</option>`
-                    ).join("");
-
-                const preselected = new URLSearchParams(window.location.search).get("patient_id");
-                if (preselected) {
-                    consultPatient.value = preselected;
-                }
-            } catch (error) {
-                console.error("Load patients dropdown error:", error);
-            }
+        const doctorName = localStorage.getItem("full_name");
+        if (doctorName) {
+            welcomeText.textContent = `Welcome, Dr. ${doctorName}. Review patient records, monitor seizure activity, and manage clinical consultations.`;
         }
 
-        async function loadConsultations() {
-            try {
-                const response = await fetch(`${API_BASE}/api/doctor/consultations`);
-                if (!response.ok) throw new Error(`Server returned ${response.status}`);
+        document.getElementById("logoutBtn").addEventListener("click", function () {
+            localStorage.removeItem("doctor_id");
+            localStorage.removeItem("full_name");
+            localStorage.removeItem("role");
+        });
 
-                const records = await response.json();
+        function esc(value) {
+            return String(value ?? "-")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
 
-                if (records.length === 0) {
-                    consultationsTableBody.innerHTML =
-                        '<tr><td colspan="6" class="empty-message">No consultation summaries saved yet.</td></tr>';
-                    return;
-                }
+        function renderPatients(list) {
+            if (!Array.isArray(list) || list.length === 0) {
+                patientsTableBody.innerHTML =
+                    '<tr><td colspan="7" class="empty-message">No matching patients found.</td></tr>';
+                return;
+            }
 
-                consultationsTableBody.innerHTML = records.map(rec => `
+            patientsTableBody.innerHTML = list.map(p => {
+                const status = (p.status || "active").toLowerCase();
+                const badgeClass = status === "active" ? "status-badge" : "status-badge inactive";
+                return `
                     <tr>
-                        <td><strong>${rec.consultation_date}</strong></td>
-                        <td>${rec.patient_name}</td>
-                        <td>${rec.diagnosis}</td>
-                        <td>${rec.treatment_plan || "-"}</td>
-                        <td>${rec.follow_up_date || "-"}</td>
-                        <td>${rec.doctor_name}</td>
+                        <td><strong>${esc(p.full_name)}</strong></td>
+                        <td>${esc(p.email)}</td>
+                        <td>${esc(p.phone || "-")}</td>
+                        <td>${p.active_meds ?? 0}</td>
+                        <td>${p.seizure_count ?? 0}</td>
+                        <td><span class="${badgeClass}">${esc(status)}</span></td>
+                        <td>
+                            <a href="shared-summaries.html?patient_id=${p.patient_id}" class="btn-sm btn-view">View Summary</a>
+                            <a href="consultation-summaries.html?patient_id=${p.patient_id}" class="btn-sm btn-note">Add Note</a>
+                        </td>
                     </tr>
-                `).join("");
-            } catch (error) {
-                console.error("Load consultations error:", error);
-                consultationsTableBody.innerHTML =
-                    '<tr><td colspan="6" class="empty-message">Could not load consultations from backend.</td></tr>';
-            }
+                `;
+            }).join("");
         }
 
-        consultForm.addEventListener("submit", async function(event) {
-            event.preventDefault();
-
+        async function loadDoctorOverview() {
             const doctorId = localStorage.getItem("doctor_id");
             if (!doctorId) {
-                alert("Please log in as an approved doctor first.");
                 window.location.href = "login.html";
                 return;
             }
 
-            const payload = {
-                doctor_id: Number(doctorId),
-                patient_id: Number(consultPatient.value),
-                consultation_date: consultDate.value,
-                diagnosis: document.getElementById("diagnosis").value.trim(),
-                follow_up_date: document.getElementById("followUpDate").value,
-                treatment_plan: document.getElementById("treatmentPlan").value.trim(),
-                notes: document.getElementById("consultNotes").value.trim()
-            };
-
             try {
-                const response = await fetch(`${API_BASE}/api/doctor/consultations`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
+                const response = await fetch(`${API_BASE}/api/doctor/overview`);
+                if (!response.ok) throw new Error(`Server returned ${response.status}`);
 
-                const result = await response.json();
-                if (response.ok) {
-                    alert(result.message);
-                    consultForm.reset();
-                    consultDate.value = new Date().toISOString().split("T")[0];
-                    loadConsultations();
-                } else {
-                    alert(result.error || result.message);
-                }
+                const data = await response.json();
+                totalPatientsCount.textContent = data.stats?.total_patients ?? 0;
+                totalSeizuresCount.textContent = data.stats?.total_seizures ?? 0;
+                totalConsultationsCount.textContent = data.stats?.total_consultations ?? 0;
+
+                allPatients = data.patients || [];
+                renderPatients(allPatients);
             } catch (error) {
-                console.error("Save consultation error:", error);
-                alert("Could not connect to the backend.");
+                console.error("Doctor overview error:", error);
+                patientsTableBody.innerHTML =
+                    '<tr><td colspan="7" class="empty-message">Could not load patient directory. Make sure Flask is running.</td></tr>';
             }
+        }
+
+        patientDirectorySearch.addEventListener("input", function () {
+            const q = this.value.trim().toLowerCase();
+            const filtered = allPatients.filter(p =>
+                (p.full_name || "").toLowerCase().includes(q) ||
+                (p.email || "").toLowerCase().includes(q) ||
+                (p.phone || "").toLowerCase().includes(q)
+            );
+            renderPatients(filtered);
         });
 
-        loadPatientsDropdown();
-        loadConsultations();
+        loadDoctorOverview();
     </script>
 </body>
 </html>

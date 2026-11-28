@@ -45,13 +45,16 @@
             color: #522d80;
             border: 1px solid #d8c8ee;
         }
+        .patient-filter-input {
+            margin-bottom: 8px;
+        }
     </style>
 </head>
 
 <body class="sub-page">
 
     <header>
-        <h2>Epilepsy Care Doctor</h2>
+        <h2>Epilepsy Care </h2>
         <nav>
             <a href="../index.html">Home</a>
             <a href="doctor.html">Dashboard</a>
@@ -82,7 +85,14 @@
             <form id="consultationForm">
                 <div class="form-row">
                     <div class="form-group">
-                        <label for="consultPatient">Patient</label>
+                        <label for="patientSearchInput">Patient</label>
+                        <input
+                            type="search"
+                            id="patientSearchInput"
+                            class="patient-filter-input"
+                            placeholder="Search patient by name or email..."
+                            autocomplete="off"
+                        >
                         <select id="consultPatient" required>
                             <option value="">Loading patients...</option>
                         </select>
@@ -162,6 +172,7 @@
         const API_BASE = "http://127.0.0.1:5000";
 
         const consultForm = document.getElementById("consultationForm");
+        const patientSearchInput = document.getElementById("patientSearchInput");
         const consultPatient = document.getElementById("consultPatient");
         const consultDate = document.getElementById("consultDate");
         const consultSearchInput = document.getElementById("consultSearchInput");
@@ -170,6 +181,7 @@
         const snapshotMetrics = document.getElementById("snapshotMetrics");
         const snapshotFullLink = document.getElementById("snapshotFullLink");
 
+        let allPatients = [];
         let allConsultations = [];
 
         consultDate.value = new Date().toISOString().split("T")[0];
@@ -216,20 +228,37 @@
             }
         }
 
+        function renderPatientOptions(patientsList, selectedId = "") {
+            if (patientsList.length === 0) {
+                consultPatient.innerHTML = '<option value="">No matching patients found</option>';
+                patientSnapshot.style.display = "none";
+                return;
+            }
+
+            consultPatient.innerHTML =
+                '<option value="">-- Select a patient --</option>' +
+                patientsList.map(p =>
+                    `<option value="${p.patient_id}">${esc(p.full_name)} (${esc(p.email)})</option>`
+                ).join("");
+
+            if (selectedId && patientsList.some(p => String(p.patient_id) === String(selectedId))) {
+                consultPatient.value = selectedId;
+            } else if (patientsList.length === 1 && patientSearchInput.value.trim() !== "") {
+                consultPatient.value = patientsList[0].patient_id;
+                loadPatientSnapshot(patientsList[0].patient_id);
+            }
+        }
+
         async function loadPatientsDropdown() {
             try {
                 const response = await fetch(`${API_BASE}/api/doctor/overview`);
                 const data = await response.json();
 
-                consultPatient.innerHTML =
-                    '<option value="">-- Select a patient --</option>' +
-                    data.patients.map(p =>
-                        `<option value="${p.patient_id}">${esc(p.full_name)} (${esc(p.email)})</option>`
-                    ).join("");
+                allPatients = data.patients || [];
+                const preselected = new URLSearchParams(window.location.search).get("patient_id") || "";
+                renderPatientOptions(allPatients, preselected);
 
-                const preselected = new URLSearchParams(window.location.search).get("patient_id");
                 if (preselected) {
-                    consultPatient.value = preselected;
                     loadPatientSnapshot(preselected);
                 }
             } catch (error) {
@@ -237,6 +266,18 @@
                 consultPatient.innerHTML = '<option value="">Could not load patients</option>';
             }
         }
+
+        patientSearchInput.addEventListener("input", function() {
+            const q = this.value.trim().toLowerCase();
+            const currentSelected = consultPatient.value;
+
+            const filtered = allPatients.filter(p =>
+                (p.full_name || "").toLowerCase().includes(q) ||
+                (p.email || "").toLowerCase().includes(q)
+            );
+
+            renderPatientOptions(filtered, currentSelected);
+        });
 
         function renderConsultations(list) {
             if (list.length === 0) {
@@ -337,6 +378,8 @@
                     alert(result.message);
                     consultForm.reset();
                     consultDate.value = new Date().toISOString().split("T")[0];
+                    patientSearchInput.value = "";
+                    renderPatientOptions(allPatients);
                     patientSnapshot.style.display = "none";
                     loadConsultations();
                 } else {

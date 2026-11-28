@@ -1,6 +1,14 @@
 const API_BASE = "http://127.0.0.1:5000";
 
 document.addEventListener("DOMContentLoaded", () => {
+    const currentPath = window.location.pathname.toLowerCase();
+    const isPatientPage =
+        currentPath.includes("/patient/") && !currentPath.includes("login.html");
+    const isCaregiverPage =
+        currentPath.includes("/caregiver/") &&
+        !currentPath.includes("login.html") &&
+        !currentPath.includes("accept-invitation.html");
+
     // ======================================
     // 1. REGISTRATION FORM (register.html)
     // ======================================
@@ -22,7 +30,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (roleSelect) {
         roleSelect.addEventListener("change", updateRoleFields);
 
-        // If a caregiver opened an invitation link, pre-select Caregiver and pre-fill their email
         if (inviteToken) {
             roleSelect.value = "caregiver";
             roleSelect.disabled = true;
@@ -106,7 +113,13 @@ document.addEventListener("DOMContentLoaded", () => {
                     return;
                 }
 
-                // Save logged-in user details so the dashboard knows who is logged in
+                // Clear any previous role's IDs before saving the new session
+                localStorage.removeItem("patient_id");
+                localStorage.removeItem("doctor_id");
+                localStorage.removeItem("caregiver_id");
+                localStorage.removeItem("admin_id");
+                localStorage.removeItem("linked_patient_id");
+
                 localStorage.setItem("currentUser", JSON.stringify(data));
                 localStorage.setItem("role", role);
                 localStorage.setItem("full_name", data.full_name || "");
@@ -136,7 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const helpRequestsCountEl = document.getElementById("helpRequestsCount");
     const doseUpdatesCountEl = document.getElementById("doseUpdatesCount");
 
-    if (caregiverId && helpRequestsCountEl) {
+    if (isCaregiverPage && caregiverId && helpRequestsCountEl) {
         fetch(`${API_BASE}/api/help-requests/caregiver/${caregiverId}`)
             .then((res) => res.json())
             .then((data) => {
@@ -147,7 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
             .catch((err) => console.error("Help request count error:", err));
     }
 
-    if (caregiverId && doseUpdatesCountEl) {
+    if (isCaregiverPage && caregiverId && doseUpdatesCountEl) {
         fetch(`${API_BASE}/api/dose-logs/caregiver/${caregiverId}`)
             .then((res) => res.json())
             .then((data) => {
@@ -172,7 +185,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (frequencySelect.value === "Twice a day") count = 2;
                 else if (frequencySelect.value === "Three times a day") count = 3;
 
-                const labels = ["Dose 1", "Dose 2", "Dose 3"];
+                const labels = ["Morning / Dose 1", "Afternoon / Dose 2", "Evening / Dose 3"];
                 timeContainer.innerHTML = "";
 
                 for (let i = 0; i < count; i++) {
@@ -243,12 +256,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ======================================
-    // 5. MEDICATION REMINDER NOTIFICATIONS (patient pages)
+    // 5. MEDICATION REMINDER NOTIFICATIONS (PATIENT PAGES ONLY)
     // ======================================
     const loggedInRole = localStorage.getItem("role");
     const loggedInPatientId = Number(localStorage.getItem("patient_id"));
 
-    if (loggedInRole === "patient" && loggedInPatientId) {
+    if (isPatientPage && loggedInRole === "patient" && loggedInPatientId) {
         if ("Notification" in window && Notification.permission === "default") {
             Notification.requestPermission();
         }
@@ -291,7 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (!res.ok || !Array.isArray(meds)) return;
 
                 const now = new Date();
-                const currentTime = now.toTimeString().slice(0, 5); // "HH:MM"
+                const currentTime = now.toTimeString().slice(0, 5);
                 const today = now.toISOString().split("T")[0];
                 const handled = getHandledReminders();
 
@@ -328,7 +341,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 msg.innerHTML = `<strong>Medication Reminder (${dueTime}):</strong> Time to take ${dueMed.medication_name} (${dueMed.strength || dueMed.dosage || ""}).`;
                 banner.style.display = "flex";
 
-                // Trigger browser popup once per dose time per session
                 if ("Notification" in window && Notification.permission === "granted" && !browserNotified.has(key)) {
                     new Notification("Medication Reminder", {
                         body: `Time to take ${dueMed.medication_name} (${dueMed.strength || dueMed.dosage || ""}) — ${dueTime}.`
@@ -375,72 +387,133 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ======================================
-    // 6. CAREGIVER MISSED-DOSE ALERTS (caregiver pages)
+    // 6. CAREGIVER DOSE ALERTS & TAKEN CONFIRMATIONS (CAREGIVER PAGES ONLY)
     // ======================================
-    if (loggedInRole === "caregiver" && caregiverId) {
+    if (isCaregiverPage && loggedInRole === "caregiver" && caregiverId) {
         if ("Notification" in window && Notification.permission === "default") {
             Notification.requestPermission();
         }
 
-        function getOrCreateCaregiverAlertBanner() {
-            let banner = document.getElementById("caregiverAlertBanner");
+        function getOrCreateCaregiverBanner(id, bgColor, borderColor, textColor, btnColor) {
+            let banner = document.getElementById(id);
             if (!banner) {
                 banner = document.createElement("div");
-                banner.id = "caregiverAlertBanner";
+                banner.id = id;
                 banner.style.cssText =
-                    "display: none; background-color: #fdf2f2; border-left: 5px solid #c0392b; color: #5c1a1b; padding: 14px 20px; margin: 16px auto; max-width: 1100px; border-radius: 6px; justify-content: space-between; align-items: center; gap: 12px;";
+                    `display: none; background-color: ${bgColor}; border-left: 5px solid ${borderColor}; color: ${textColor}; padding: 14px 20px; margin: 16px auto; max-width: 1100px; border-radius: 6px; justify-content: space-between; align-items: center; gap: 12px;`;
                 banner.innerHTML = `
-                    <div id="caregiverAlertMessage"></div>
-                    <button type="button" id="dismissCaregiverAlert" class="btn" style="background-color: #c0392b;">Dismiss</button>
+                    <div id="${id}Message"></div>
+                    <button type="button" id="${id}Dismiss" class="btn" style="background-color: ${btnColor};">Dismiss</button>
                 `;
                 const main = document.querySelector("main") || document.body;
                 main.prepend(banner);
 
-                document.getElementById("dismissCaregiverAlert").addEventListener("click", () => {
+                document.getElementById(`${id}Dismiss`).addEventListener("click", () => {
                     banner.style.display = "none";
                 });
             }
             return banner;
         }
 
-        let lastAlertSignature = "";
+        let lastMissedSignature = "";
+        let lastTakenSignature = "";
 
-        async function checkCaregiverMissedDoses() {
+        async function checkCaregiverDoseUpdates() {
             try {
-                const res = await fetch(`${API_BASE}/api/caregiver/${caregiverId}/missed-doses`);
-                const alerts = await res.json();
-                if (!res.ok || !Array.isArray(alerts)) return;
+                const [missedRes, logsRes] = await Promise.all([
+                    fetch(`${API_BASE}/api/caregiver/${caregiverId}/missed-doses`),
+                    fetch(`${API_BASE}/api/dose-logs/caregiver/${caregiverId}`)
+                ]);
 
-                const banner = getOrCreateCaregiverAlertBanner();
-                if (alerts.length === 0) {
-                    banner.style.display = "none";
-                    return;
+                const missedAlerts = missedRes.ok ? await missedRes.json() : [];
+                const allLogs = logsRes.ok ? await logsRes.json() : [];
+                const today = new Date().toISOString().split("T")[0];
+
+                // 1. Green Banner: Doses marked Taken today
+                const takenToday = Array.isArray(allLogs)
+                    ? allLogs.filter(
+                        (log) => log.dose_date === today && (log.status || "").toLowerCase() === "taken"
+                    )
+                    : [];
+
+                const takenBanner = getOrCreateCaregiverBanner(
+                    "caregiverTakenBanner",
+                    "#eef9f1",
+                    "#2e7d32",
+                    "#1b4332",
+                    "#2e7d32"
+                );
+
+                if (takenToday.length > 0) {
+                    const takenSignature = JSON.stringify(takenToday.map((t) => t.dose_id));
+                    if (takenSignature !== lastTakenSignature) {
+                        const takenMsg = document.getElementById("caregiverTakenBannerMessage");
+                        const takenItemsHtml = takenToday
+                            .map(
+                                (t) =>
+                                    `<li><strong>${t.patient_name}</strong> — ${t.medication_name} ${t.strength || ""} <em>(Taken at ${t.logged_at || t.reminder_time || "today"})</em></li>`
+                            )
+                            .join("");
+
+                        takenMsg.innerHTML = `
+                            <strong>Dose Taken Confirmation (${takenToday.length}):</strong>
+                            <ul style="margin: 6px 0 0 18px; padding: 0;">${takenItemsHtml}</ul>
+                        `;
+                        takenBanner.style.display = "flex";
+
+                        if ("Notification" in window && Notification.permission === "granted") {
+                            new Notification("Dose Taken Confirmation", {
+                                body: `${takenToday[0].patient_name} marked ${takenToday[0].medication_name} as Taken.`
+                            });
+                        }
+                        lastTakenSignature = takenSignature;
+                    }
+                } else {
+                    takenBanner.style.display = "none";
                 }
 
-                const signature = JSON.stringify(alerts);
-                const msg = document.getElementById("caregiverAlertMessage");
-                const itemsHtml = alerts
-                    .map((a) => `<li><strong>${a.patient_name}</strong> — ${a.medication_name} ${a.strength} (${a.time}) <em>[${a.reason}]</em></li>`)
-                    .join("");
+                // 2. Red Banner: Missed or Overdue doses today
+                const missedBanner = getOrCreateCaregiverBanner(
+                    "caregiverAlertBanner",
+                    "#fdf2f2",
+                    "#c0392b",
+                    "#5c1a1b",
+                    "#c0392b"
+                );
 
-                msg.innerHTML = `
-                    <strong>Missed Dose Alert (${alerts.length}):</strong>
-                    <ul style="margin: 6px 0 0 18px; padding: 0;">${itemsHtml}</ul>
-                `;
-                banner.style.display = "flex";
+                if (Array.isArray(missedAlerts) && missedAlerts.length > 0) {
+                    const missedSignature = JSON.stringify(missedAlerts);
+                    if (missedSignature !== lastMissedSignature) {
+                        const missedMsg = document.getElementById("caregiverAlertBannerMessage");
+                        const missedItemsHtml = missedAlerts
+                            .map(
+                                (a) =>
+                                    `<li><strong>${a.patient_name}</strong> — ${a.medication_name} ${a.strength} (${a.time}) <em>[${a.reason}]</em></li>`
+                            )
+                            .join("");
 
-                if ("Notification" in window && Notification.permission === "granted" && signature !== lastAlertSignature) {
-                    new Notification("Caregiver Missed Dose Alert", {
-                        body: `${alerts[0].patient_name} has ${alerts.length} missed/overdue medication dose(s) today.`
-                    });
-                    lastAlertSignature = signature;
+                        missedMsg.innerHTML = `
+                            <strong>Missed Dose Alert (${missedAlerts.length}):</strong>
+                            <ul style="margin: 6px 0 0 18px; padding: 0;">${missedItemsHtml}</ul>
+                        `;
+                        missedBanner.style.display = "flex";
+
+                        if ("Notification" in window && Notification.permission === "granted") {
+                            new Notification("Caregiver Missed Dose Alert", {
+                                body: `${missedAlerts[0].patient_name} has ${missedAlerts.length} missed/overdue medication dose(s) today.`
+                            });
+                        }
+                        lastMissedSignature = missedSignature;
+                    }
+                } else {
+                    missedBanner.style.display = "none";
                 }
             } catch (err) {
-                console.error("Caregiver missed-dose check error:", err);
+                console.error("Caregiver dose update check error:", err);
             }
         }
 
-        checkCaregiverMissedDoses();
-        setInterval(checkCaregiverMissedDoses, 60000);
+        checkCaregiverDoseUpdates();
+        setInterval(checkCaregiverDoseUpdates, 60000);
     }
 });

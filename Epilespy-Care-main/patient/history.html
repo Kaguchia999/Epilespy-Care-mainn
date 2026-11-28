@@ -40,17 +40,17 @@
 
             <div class="summary-card">
                 <h3>Medication Records</h3>
-                <p>Review your medication history.</p>
+                <p id="medCountText">Loading...</p>
             </div>
 
             <div class="summary-card">
                 <h3>Seizure Records</h3>
-                <p>Review previously recorded seizures.</p>
+                <p id="seizureCountText">Loading...</p>
             </div>
 
             <div class="summary-card">
                 <h3>Side Effects</h3>
-                <p>Review previously reported side effects.</p>
+                <p id="sideEffectCountText">Loading...</p>
             </div>
 
         </section>
@@ -67,10 +67,10 @@
 
                     <select id="record-type">
                         <option value="">All Records</option>
-                        <option>Medication</option>
-                        <option>Seizure</option>
-                        <option>Side Effects</option>
-                        <option>Symptoms</option>
+                        <option value="Medication">Medication</option>
+                        <option value="Seizure">Seizure</option>
+                        <option value="Side Effects">Side Effects</option>
+                        <option value="Symptoms">Symptoms</option>
                     </select>
                 </div>
 
@@ -100,10 +100,10 @@
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody id="historyTableBody">
                     <tr>
                         <td colspan="4" class="empty-message">
-                            No previous health activities are available yet.
+                            Loading health history...
                         </td>
                     </tr>
                 </tbody>
@@ -131,6 +131,152 @@
     <footer>
         <p>&copy; 2026 Epilepsy Care System. All Rights Reserved.</p>
     </footer>
+
+    <script src="../js/script.js"></script>
+    <script>
+        const HISTORY_API_BASE = "http://127.0.0.1:5000";
+
+        const recordTypeSelect = document.getElementById("record-type");
+        const recordDateInput = document.getElementById("record-date");
+        const historyTableBody = document.getElementById("historyTableBody");
+        const medCountText = document.getElementById("medCountText");
+        const seizureCountText = document.getElementById("seizureCountText");
+        const sideEffectCountText = document.getElementById("sideEffectCountText");
+
+        let allActivities = [];
+
+        function esc(value) {
+            return String(value ?? "-")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function renderHistoryTable(list) {
+            if (!list || list.length === 0) {
+                historyTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="empty-message">
+                            No matching health activities found.
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            historyTableBody.innerHTML = list.map((item) => `
+                <tr>
+                    <td><strong>${esc(item.date)}</strong></td>
+                    <td>${esc(item.type)}</td>
+                    <td>${esc(item.description)}</td>
+                    <td>${esc(item.details)}</td>
+                </tr>
+            `).join("");
+        }
+
+        function applyFilters() {
+            const selectedType = recordTypeSelect.value;
+            const selectedDate = recordDateInput.value;
+
+            const filtered = allActivities.filter((item) => {
+                const matchesType = !selectedType || item.type === selectedType;
+                const matchesDate = !selectedDate || item.date === selectedDate;
+                return matchesType && matchesDate;
+            });
+
+            renderHistoryTable(filtered);
+        }
+
+        async function loadHealthHistory() {
+            const patientId = Number(localStorage.getItem("patient_id"));
+            if (!patientId) {
+                historyTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="empty-message">
+                            Please log in as a patient to view your health history.
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            try {
+                const res = await fetch(`${HISTORY_API_BASE}/api/patient/${patientId}/summary`);
+                if (!res.ok) throw new Error(`Server returned ${res.status}`);
+
+                const data = await res.json();
+
+                // Update summary cards
+                const medCount = data.stats?.active_medications ?? 0;
+                const seizureCount = data.stats?.total_seizures ?? 0;
+                const effectCount = data.stats?.total_side_effects ?? 0;
+
+                medCountText.textContent = `${medCount} active medication(s) scheduled.`;
+                seizureCountText.textContent = `${seizureCount} seizure record(s) logged.`;
+                sideEffectCountText.textContent = `${effectCount} side effect(s) reported.`;
+
+                // Combine all records into one unified timeline
+                const combined = [];
+
+                (data.dose_logs || []).forEach((d) => {
+                    const statusLabel = (d.status || "").toUpperCase();
+                    combined.push({
+                        date: d.dose_date || "-",
+                        type: "Medication",
+                        description: `${d.medication_name} (${statusLabel})`,
+                        details: d.reminder_time ? `Scheduled: ${d.reminder_time}` : "-"
+                    });
+                });
+
+                (data.seizures || []).forEach((s) => {
+                    const extra = [];
+                    if (s.seizure_type) extra.push(s.seizure_type);
+                    if (s.duration_secs !== null && s.duration_secs !== undefined) extra.push(`${s.duration_secs}s`);
+                    combined.push({
+                        date: s.record_date || "-",
+                        type: "Seizure",
+                        description: extra.length ? `Seizure (${extra.join(", ")})` : "Seizure recorded",
+                        details: s.notes || "-"
+                    });
+                });
+
+                (data.side_effects || []).forEach((e) => {
+                    combined.push({
+                        date: e.record_date || "-",
+                        type: "Side Effects",
+                        description: `${e.effect} — ${e.medication_name} (${e.severity})`,
+                        details: e.notes || "-"
+                    });
+                });
+
+                (data.symptoms || []).forEach((sym) => {
+                    combined.push({
+                        date: sym.record_date || "-",
+                        type: "Symptoms",
+                        description: sym.symptom || "General check-in",
+                        details: sym.notes || "-"
+                    });
+                });
+
+                // Sort newest first
+                combined.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+                allActivities = combined;
+                applyFilters();
+            } catch (err) {
+                console.error("Load health history error:", err);
+                historyTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="4" class="empty-message">
+                            Could not load health history. Make sure Flask is running.
+                        </td>
+                    </tr>`;
+            }
+        }
+
+        recordTypeSelect.addEventListener("change", applyFilters);
+        recordDateInput.addEventListener("change", applyFilters);
+
+        document.addEventListener("DOMContentLoaded", loadHealthHistory);
+    </script>
 
 </body>
 </html>
