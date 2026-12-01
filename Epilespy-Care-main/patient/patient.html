@@ -1,273 +1,307 @@
-
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
-
     <!-- BASIC PAGE INFORMATION -->
-
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Patient Dashboard | Epilepsy Care</title>
 
-   <!-- LINK TO EXTERNAL CSS FILE -->
-<link rel="stylesheet" href="../css/style.css">
-
+    <!-- LINK TO EXTERNAL CSS FILE -->
+    <link rel="stylesheet" href="../css/style.css">
 </head>
+
 <body class="patient-page">
-    
-    <!-- 10. HEADER SECTION -->
 
+    <!-- HEADER SECTION -->
     <header>
-
         <div class="logo">
             <h2>Epilepsy Care</h2>
         </div>
-<nav>
-    <a href="../index.html">Home</a>
-    <a href="patient.html">Dashboard</a>
-    <a href="medication.html">Medication</a>
-    <a href="health-records.html">Health Records</a>
-    <a href="side-effects.html">Side Effects</a>
-    <a href="help.html">Help</a>
-    <a href="consultation.html">Consultation</a>
-    <a href="history.html">History</a>
-    <a href="my-data.html">My Data</a>
-</nav>
+        <nav>
+            <a href="../index.html">Home</a>
+            <a href="patient.html">Dashboard</a>
+            <a href="medication.html">Medication</a>
+            <a href="health-records.html">Health Records</a>
+            <a href="side-effects.html">Side Effects</a>
+            <a href="help.html">Help</a>
+            <a href="consultation.html">Consultation</a>
+            <a href="history.html">History</a>
+            <a href="my-data.html">My Data</a>
+        </nav>
     </header>
 
-
-
-    <!-- 11. MAIN CONTENT -->
-
+    <!-- MAIN CONTENT -->
     <main class="container">
 
-
         <!-- WELCOME SECTION -->
-
         <section class="welcome">
-
-            <h1>Patient Dashboard</h1>
-
+            <h1 id="patientWelcomeHeading">Patient Dashboard</h1>
             <p>
                 Welcome to your Epilepsy Care dashboard.
                 Manage your medication, record health information
                 and access your personal health history.
             </p>
-
         </section>
 
-
-
-        <!-- MEDICATION SCHEDULE SECTION -->
-
+        <!-- LINKED CAREGIVERS SECTION -->
         <section class="schedule-section">
-
             <div class="schedule-header">
-
-                <h2>Today's Medication Schedule</h2>
-
-                <a href="medication.html" class="add-button">
-                    + Add Medication
-                </a>
-
+                <h2>My Linked Caregivers</h2>
+                <a href="my-data.html" class="add-button">+ Invite Caregiver</a>
             </div>
 
+            <table>
+                <thead>
+                    <tr>
+                        <th>Caregiver Name</th>
+                        <th>Email</th>
+                        <th>Phone</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody id="linkedCaregiversBody">
+                    <tr>
+                        <td colspan="4" class="empty-message">
+                            You are not linked to any caregiver yet.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <!-- MEDICATION SCHEDULE SECTION -->
+        <section class="schedule-section">
+            <div class="schedule-header">
+                <h2>Today's Medication Schedule</h2>
+                <a href="medication.html" class="add-button">+ Add Medication</a>
+            </div>
 
             <table>
-
                 <thead>
-
                     <tr>
                         <th>Medication</th>
                         <th>Time</th>
                         <th>Status</th>
                     </tr>
-
                 </thead>
-
-                <tbody>
-
+                <tbody id="todayScheduleBody">
                     <tr>
                         <td colspan="3" class="empty-message">
                             No medication schedule has been added yet.
                         </td>
                     </tr>
-
                 </tbody>
-
             </table>
-
         </section>
 
-
-
         <!-- PATIENT FEATURES SECTION -->
-
         <section class="features">
-
-            <h2 class="section-heading">
-                Patient Services
-            </h2>
-
+            <h2 class="section-heading">Patient Services</h2>
 
             <div class="feature-container">
-
-
-                <!-- MEDICATION MANAGEMENT -->
-
                 <div class="feature-card">
-
                     <h3>Medication Management</h3>
-
                     <p>
                         Add prescribed medication and manage
                         your medication schedule.
                     </p>
-
-                    <a href="medication.html" class="feature-link">
-                        Manage Medication
-                    </a>
-
+                    <a href="medication.html" class="feature-link">Manage Medication</a>
                 </div>
 
-
-
-                <!-- HEALTH RECORDS -->
-
                 <div class="feature-card">
-
                     <h3>Health Records</h3>
-
                     <p>
                         Record seizures and symptoms to maintain
                         an organized health history.
                     </p>
-
-                    <a href="health-records.html" class="feature-link">
-                        Record Health Information
-                    </a>
-
+                    <a href="health-records.html" class="feature-link">Record Health Information</a>
                 </div>
 
-
-
-                <!-- SIDE EFFECTS -->
-
                 <div class="feature-card">
-
                     <h3>Side Effects Tracking</h3>
-
                     <p>
                         Record and review medication-related
                         side effects.
                     </p>
-
-                    <a href="side-effects.html" class="feature-link">
-                        Record Side Effects
-                    </a>
-
+                    <a href="side-effects.html" class="feature-link">Record Side Effects</a>
                 </div>
 
-
-
-                <!-- HELP REQUEST -->
-
                 <div class="feature-card">
-
                     <h3>Emergency Help Request</h3>
-
                     <p>
                         Prepare a help request message for
                         your designated caregiver.
                     </p>
-
-                    <a href="help.html" class="feature-link">
-                        Request Help
-                    </a>
-
+                    <a href="help.html" class="feature-link">Request Help</a>
                 </div>
 
-
-
-                <!-- CONSULTATION SUMMARY -->
-
                 <div class="feature-card">
-
                     <h3>Consultation Summary</h3>
-
                     <p>
                         Prepare a summary of your recorded
                         health information for a clinic visit.
                     </p>
-
-                    <a href="consultation.html" class="feature-link">
-                        View Summary
-                    </a>
-
+                    <a href="consultation.html" class="feature-link">View Summary</a>
                 </div>
 
-
-
-                <!-- PATIENT HISTORY -->
-
                 <div class="feature-card">
-
                     <h3>Health History</h3>
-
                     <p>
                         Review your previously recorded
                         medication and health information.
                     </p>
-
-                    <a href="history.html" class="feature-link">
-                        View History
-                    </a>
-
+                    <a href="history.html" class="feature-link">View History</a>
                 </div>
 
-
-
-                <!-- MY DATA -->
-
                 <div class="feature-card">
-
                     <h3>My Data</h3>
-
                     <p>
                         Manage your personal information
                         and designated caregiver contact.
                     </p>
-
-                    <a href="my-data.html" class="feature-link">
-                        Manage My Data
-                    </a>
-
+                    <a href="my-data.html" class="feature-link">Manage My Data</a>
                 </div>
-
-
             </div>
-
         </section>
-
 
     </main>
 
-
-
     <!-- FOOTER SECTION -->
-
     <footer>
-
-        <p>
-            &copy; 2026 Epilepsy Care System.
-            All Rights Reserved.
-        </p>
-
+        <p>&copy; 2026 Epilepsy Care System. All Rights Reserved.</p>
     </footer>
 
+    <script src="../js/script.js"></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", async () => {
+            const DASH_API_BASE = "http://127.0.0.1:5000";
+
+            const patientName = localStorage.getItem("full_name");
+            const welcomeEl = document.getElementById("patientWelcomeHeading");
+            if (patientName && localStorage.getItem("role") === "patient" && welcomeEl) {
+                welcomeEl.textContent = `Welcome, ${patientName}`;
+            }
+
+            const patientId = Number(localStorage.getItem("patient_id"));
+            const caregiversBody = document.getElementById("linkedCaregiversBody");
+            const scheduleBody = document.getElementById("todayScheduleBody");
+
+            // Load linked caregivers
+            if (patientId && caregiversBody) {
+                try {
+                    const res = await fetch(`${DASH_API_BASE}/api/patient/${patientId}/caregivers`);
+                    const caregivers = await res.json();
+
+                    if (res.ok && Array.isArray(caregivers) && caregivers.length > 0) {
+                        caregiversBody.innerHTML = "";
+                        caregivers.forEach((c) => {
+                            const isActive = (c.status || "").toLowerCase() === "active";
+                            const tr = document.createElement("tr");
+                            tr.innerHTML = `
+                                <td>${c.full_name}</td>
+                                <td>${c.email || "-"}</td>
+                                <td>${c.phone || "Not provided"}</td>
+                                <td><span class="status ${isActive ? "acknowledged" : "pending"}">${isActive ? "Linked" : "Pending"}</span></td>
+                            `;
+                            caregiversBody.appendChild(tr);
+                        });
+                    } else {
+                        caregiversBody.innerHTML = `
+                            <tr>
+                                <td colspan="4" class="empty-message">
+                                    You are not linked to any caregiver yet.
+                                </td>
+                            </tr>`;
+                    }
+                } catch (err) {
+                    console.error("Failed to load linked caregivers:", err);
+                }
+            }
+
+            // Load today's medication schedule
+            async function loadTodaySchedule() {
+                if (!patientId || !scheduleBody) return;
+                try {
+                    const res = await fetch(`${DASH_API_BASE}/api/patient/${patientId}/today-schedule`);
+                    const doses = await res.json();
+
+                    if (res.ok && Array.isArray(doses) && doses.length > 0) {
+                        scheduleBody.innerHTML = "";
+                        const today = new Date().toISOString().split("T")[0];
+
+                        doses.forEach((d) => {
+                            const status = (d.status || "").toLowerCase();
+                            let statusHtml = "";
+
+                            if (status === "taken") {
+                                statusHtml = `<span class="status acknowledged">Taken</span>`;
+                            } else if (status === "missed") {
+                                statusHtml = `<span class="status pending" style="background:#fdecea; color:#c0392b;">Missed</span>`;
+                            } else {
+                                const label = status === "due" ? "Due Now" : "Upcoming";
+                                statusHtml = `
+                                    <span class="status pending" style="margin-right:8px;">${label}</span>
+                                    <button type="button" class="btn mark-taken-btn" data-schedule-id="${d.schedule_id}" data-med-id="${d.med_id}">
+                                        Mark Taken
+                                    </button>
+                                `;
+                            }
+
+                            const tr = document.createElement("tr");
+                            tr.innerHTML = `
+                                <td>${d.medication_name}${d.strength ? ` (${d.strength})` : ""}</td>
+                                <td>${d.time}</td>
+                                <td>${statusHtml}</td>
+                            `;
+                            scheduleBody.appendChild(tr);
+                        });
+
+                        scheduleBody.querySelectorAll(".mark-taken-btn").forEach((btn) => {
+                            btn.addEventListener("click", async () => {
+                                btn.disabled = true;
+                                btn.textContent = "Saving...";
+                                try {
+                                    const logRes = await fetch(`${DASH_API_BASE}/api/dose-logs`, {
+                                        method: "POST",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({
+                                            schedule_id: Number(btn.dataset.scheduleId),
+                                            med_id: Number(btn.dataset.medId),
+                                            dose_date: today,
+                                            status: "taken"
+                                        })
+                                    });
+                                    if (logRes.ok) {
+                                        await loadTodaySchedule();
+                                    } else {
+                                        alert("Could not log dose.");
+                                        btn.disabled = false;
+                                        btn.textContent = "Mark Taken";
+                                    }
+                                } catch (err) {
+                                    console.error("Mark taken error:", err);
+                                    btn.disabled = false;
+                                    btn.textContent = "Mark Taken";
+                                }
+                            });
+                        });
+                    } else {
+                        scheduleBody.innerHTML = `
+                            <tr>
+                                <td colspan="3" class="empty-message">
+                                    No medication schedule has been added yet.
+                                </td>
+                            </tr>`;
+                    }
+                } catch (err) {
+                    console.error("Failed to load today's medication schedule:", err);
+                }
+            }
+
+            loadTodaySchedule();
+        });
+    </script>
 
 </body>
-
 </html>

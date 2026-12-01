@@ -58,6 +58,54 @@
 
         </section>
 
+        <!-- LINKED PATIENTS -->
+        <section class="card requests-section">
+            <h2>Linked Patients</h2>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Patient Name</th>
+                            <th>Email</th>
+                            <th>Phone</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="linkedPatientsBody">
+                        <tr>
+                            <td colspan="4">You are not linked to any patient yet.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- PENDING PATIENT INVITATIONS -->
+        <section class="card requests-section">
+            <h2>Pending Patient Invitations</h2>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Patient Name</th>
+                            <th>Patient Email</th>
+                            <th>Invited On</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="pendingInvitationsBody">
+                        <tr>
+                            <td colspan="4">No pending invitations right now.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <!-- CAREGIVER SERVICES -->
         <h2 class="section-title">Caregiver Services</h2>
 
@@ -152,7 +200,7 @@
         <p>&copy; 2026 Epilepsy Care System. All Rights Reserved.</p>
     </footer>
 
-<script>
+    <script>
         document.addEventListener("DOMContentLoaded", async () => {
             const API_BASE = "http://127.0.0.1:5000";
 
@@ -162,18 +210,118 @@
                 document.getElementById("welcomeHeading").textContent = `Welcome, ${caregiverName}`;
             }
 
-            // Show 1 if a patient is linked to this caregiver
-            const linkedPatientId = localStorage.getItem("linked_patient_id");
-            if (linkedPatientId) {
-                document.getElementById("linkedPatientsCount").textContent = "1";
+            const caregiverId = Number(localStorage.getItem("caregiver_id"));
+            const linkedCountEl = document.getElementById("linkedPatientsCount");
+            const linkedBody = document.getElementById("linkedPatientsBody");
+            const helpCountEl = document.getElementById("helpRequestsCount");
+            const doseCountEl = document.getElementById("doseUpdatesCount");
+            const recentBody = document.getElementById("recentRequestsBody");
+            const invitesBody = document.getElementById("pendingInvitationsBody");
+
+            // Load active linked patients
+            async function loadLinkedPatients() {
+                if (!caregiverId || !linkedBody) return;
+                try {
+                    const res = await fetch(`${API_BASE}/api/caregiver/${caregiverId}/patients`);
+                    const patients = await res.json();
+
+                    if (res.ok && Array.isArray(patients)) {
+                        if (linkedCountEl) {
+                            linkedCountEl.textContent = patients.length;
+                        }
+
+                        if (patients.length > 0) {
+                            linkedBody.innerHTML = "";
+                            patients.forEach((p) => {
+                                const tr = document.createElement("tr");
+                                tr.innerHTML = `
+                                    <td>${p.full_name}</td>
+                                    <td>${p.email || "-"}</td>
+                                    <td>${p.phone || "Not provided"}</td>
+                                    <td><span class="status acknowledged">Linked</span></td>
+                                `;
+                                linkedBody.appendChild(tr);
+                            });
+                        } else {
+                            linkedBody.innerHTML = `<tr><td colspan="4">You are not linked to any patient yet.</td></tr>`;
+                        }
+                    }
+                } catch (err) {
+                    console.error("Failed to load linked patients:", err);
+                }
             }
 
-            // Load help requests count and recent requests preview
-            const caregiverId = Number(localStorage.getItem("caregiver_id"));
-            const helpCountEl = document.getElementById("helpRequestsCount");
-            const recentBody = document.getElementById("recentRequestsBody");
+            // Load pending patient invitations
+            async function loadInvitations() {
+                if (!caregiverId || !invitesBody) return;
+                try {
+                    const res = await fetch(`${API_BASE}/api/caregiver/${caregiverId}/invitations`);
+                    const invites = await res.json();
+
+                    if (res.ok && Array.isArray(invites) && invites.length > 0) {
+                        invitesBody.innerHTML = "";
+                        invites.forEach((inv) => {
+                            const tr = document.createElement("tr");
+                            tr.innerHTML = `
+                                <td>${inv.patient_name}</td>
+                                <td>${inv.patient_email}</td>
+                                <td>${inv.invited_at}</td>
+                                <td>
+                                    <button type="button" class="btn accept-invite-btn" data-patient-id="${inv.patient_id}">
+                                        Accept
+                                    </button>
+                                </td>
+                            `;
+                            invitesBody.appendChild(tr);
+                        });
+
+                        invitesBody.querySelectorAll(".accept-invite-btn").forEach((btn) => {
+                            btn.addEventListener("click", async () => {
+                                const patientId = Number(btn.dataset.patientId);
+                                btn.disabled = true;
+                                btn.textContent = "Accepting...";
+
+                                try {
+                                    const acceptRes = await fetch(`${API_BASE}/api/caregiver/invitations/accept`, {
+                                        method: "POST",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({
+                                            caregiver_id: caregiverId,
+                                            patient_id: patientId
+                                        })
+                                    });
+                                    const data = await acceptRes.json();
+
+                                    if (acceptRes.ok) {
+                                        localStorage.setItem("linked_patient_id", String(patientId));
+                                        alert(data.message || "Invitation accepted!");
+                                        window.location.reload();
+                                    } else {
+                                        alert(data.error || "Could not accept invitation.");
+                                        btn.disabled = false;
+                                        btn.textContent = "Accept";
+                                    }
+                                } catch (err) {
+                                    console.error("Error accepting invitation:", err);
+                                    alert("Could not connect to the backend.");
+                                    btn.disabled = false;
+                                    btn.textContent = "Accept";
+                                }
+                            });
+                        });
+                    } else {
+                        invitesBody.innerHTML = `<tr><td colspan="4">No pending invitations right now.</td></tr>`;
+                    }
+                } catch (err) {
+                    console.error("Failed to load invitations:", err);
+                }
+            }
 
             if (caregiverId) {
+                loadLinkedPatients();
+                loadInvitations();
+
+                // Load help requests count and recent requests preview
                 try {
                     const res = await fetch(`${API_BASE}/api/help-requests/caregiver/${caregiverId}`);
                     const requests = await res.json();
@@ -201,6 +349,17 @@
                 } catch (err) {
                     console.error("Failed to load dashboard help requests:", err);
                 }
+
+                // Load dose updates count
+                try {
+                    const doseRes = await fetch(`${API_BASE}/api/dose-logs/caregiver/${caregiverId}`);
+                    const doseLogs = await doseRes.json();
+                    if (doseRes.ok && Array.isArray(doseLogs) && doseCountEl) {
+                        doseCountEl.textContent = doseLogs.length;
+                    }
+                } catch (err) {
+                    console.error("Failed to load dose updates count:", err);
+                }
             }
 
             // Logout button
@@ -214,30 +373,6 @@
             }
         });
     </script>
-        document.addEventListener("DOMContentLoaded", () => {
-            // Show logged-in caregiver's name
-            const caregiverName = localStorage.getItem("full_name");
-            if (caregiverName && localStorage.getItem("role") === "caregiver") {
-                document.getElementById("welcomeHeading").textContent = `Welcome, ${caregiverName}`;
-            }
-
-            // Show 1 if a patient is linked to this caregiver
-            const linkedPatientId = localStorage.getItem("linked_patient_id");
-            if (linkedPatientId) {
-                document.getElementById("linkedPatientsCount").textContent = "1";
-            }
-
-            // Logout button
-            const logoutBtn = document.getElementById("logoutBtn");
-            if (logoutBtn) {
-                logoutBtn.addEventListener("click", (e) => {
-                    e.preventDefault();
-                    localStorage.clear();
-                    window.location.href = "login.html";
-                });
-            }
-        });
-    
 
 </body>
 </html>

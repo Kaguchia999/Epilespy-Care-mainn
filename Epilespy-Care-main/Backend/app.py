@@ -3,7 +3,7 @@
 import os
 from datetime import datetime, timedelta
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 import bcrypt
 import mysql.connector
@@ -61,6 +61,7 @@ def login_admin():
 # ======================================
 @app.route("/api/medications/<int:patient_id>", methods=["GET"])
 def get_medications(patient_id):
+    auto_mark_missed_doses(patient_id)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute(
@@ -449,7 +450,7 @@ def update_user_account_status(role, user_id):
 
 
 # ======================================
-# 1. REGISTER (PATIENT, DOCTOR, INVITED CAREGIVER)
+# 1. REGISTER (PATIENT, DOCTOR, CAREGIVER)
 # ======================================
 @app.route("/api/register", methods=["POST"])
 def register_user():
@@ -493,16 +494,6 @@ def register_user():
             )
 
         elif role == "caregiver":
-            if not invite_token:
-                return jsonify({"error": "Caregivers must register using an invitation link from a patient"}), 400
-
-            try:
-                invite_data = invite_serializer.loads(invite_token, max_age=604800)  # valid 7 days
-            except (BadSignature, SignatureExpired):
-                return jsonify({"error": "This invitation link is invalid or has expired"}), 400
-
-            patient_id = invite_data["patient_id"]
-
             cursor.execute(
                 """INSERT INTO caregiver (full_name, phone, email, password_hash, status, created_at)
                    VALUES (%s, %s, %s, %s, 'active', NOW())""",
@@ -510,11 +501,20 @@ def register_user():
             )
             caregiver_id = cursor.lastrowid
 
-            cursor.execute(
-                """INSERT INTO patientcaregiverlink (patient_id, caregiver_id, can_view_dose_status, status, invited_at)
-                   VALUES (%s, %s, 1, 'active', NOW())""",
-                (patient_id, caregiver_id),
-            )
+            # If they registered via an invite link, link them to the patient immediately
+            if invite_token:
+                try:
+                    invite_data = invite_serializer.loads(invite_token, max_age=604800)  # valid 7 days
+                except (BadSignature, SignatureExpired):
+                    conn.rollback()
+                    return jsonify({"error": "This invitation link is invalid or has expired"}), 400
+
+                patient_id = invite_data["patient_id"]
+                cursor.execute(
+                    """INSERT INTO patientcaregiverlink (patient_id, caregiver_id, can_view_dose_status, status, invited_at)
+                       VALUES (%s, %s, 1, 'active', NOW())""",
+                    (patient_id, caregiver_id),
+                )
 
         conn.commit()
         return jsonify({"message": "Account created successfully!"}), 201
@@ -528,7 +528,7 @@ def register_user():
 
 
 # ======================================
-# 2. PATIENT SENDS CAREGIVER INVITE
+# 2. PATIENT SENDS CAREGIVER INVITE & CAREGIVER ACCEPTS
 # ======================================
 @app.route("/api/caregiver/invite", methods=["POST"])
 def create_caregiver_invite():
@@ -541,13 +541,32 @@ def create_caregiver_invite():
 
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
-    cursor.execute("SELECT full_name FROM patient WHERE patient_id = %s", (patient_id,))
-    patient = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    try:
+        cursor.execute("SELECT full_name FROM patient WHERE patient_id = %s", (patient_id,))
+        patient = cursor.fetchone()
+        if not patient:
+            return jsonify({"error": "Patient not found"}), 404
 
-    if not patient:
-        return jsonify({"error": "Patient not found"}), 404
+        # If the caregiver already has an account, save a pending invite for them
+        cursor.execute("SELECT caregiver_id FROM caregiver WHERE email = %s", (caregiver_email,))
+        caregiver = cursor.fetchone()
+        if caregiver:
+            cursor.execute(
+                """SELECT 1 FROM patientcaregiverlink
+                   WHERE patient_id = %s AND caregiver_id = %s""",
+                (patient_id, caregiver["caregiver_id"]),
+            )
+            if not cursor.fetchone():
+                cursor.execute(
+                    """INSERT INTO patientcaregiverlink
+                           (patient_id, caregiver_id, can_view_dose_status, status, invited_at)
+                       VALUES (%s, %s, 1, 'pending', NOW())""",
+                    (patient_id, caregiver["caregiver_id"]),
+                )
+                conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
 
     token = invite_serializer.dumps({
         "patient_id": patient_id,
@@ -555,11 +574,11 @@ def create_caregiver_invite():
         "caregiver_email": caregiver_email,
     })
 
-    invite_link = f"http://127.0.0.1:5000/caregiver/accept-invitation.html?invite={token}"
+    invite_link = f"{request.host_url.rstrip('/')}/caregiver/accept-invitation.html?invite={token}"
     print(f"\n[CAREGIVER INVITE] For {caregiver_email}: {invite_link}\n")
 
     return jsonify({
-        "message": f"Invitation link created for {caregiver_email}",
+        "message": f"Invitation sent to {caregiver_email}",
         "invite_link": invite_link,
     }), 200
 
@@ -571,6 +590,104 @@ def verify_caregiver_invite(token):
         return jsonify(invite_data), 200
     except (BadSignature, SignatureExpired):
         return jsonify({"error": "Invalid or expired invitation link"}), 400
+
+
+@app.route("/api/caregiver/<int:caregiver_id>/invitations", methods=["GET"])
+def get_caregiver_invitations(caregiver_id):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT pcl.patient_id,
+                      p.full_name AS patient_name,
+                      p.email AS patient_email,
+                      pcl.status,
+                      DATE_FORMAT(pcl.invited_at, '%d/%m/%Y %H:%i') AS invited_at
+               FROM patientcaregiverlink pcl
+               JOIN patient p ON pcl.patient_id = p.patient_id
+               WHERE pcl.caregiver_id = %s AND pcl.status = 'pending'
+               ORDER BY pcl.invited_at DESC""",
+            (caregiver_id,),
+        )
+        return jsonify(cursor.fetchall()), 200
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@app.route("/api/caregiver/invitations/accept", methods=["POST"])
+def accept_caregiver_invitation():
+    data = request.get_json() or {}
+    caregiver_id = data.get("caregiver_id")
+    patient_id = data.get("patient_id")
+    invite_token = (data.get("invite_token") or "").strip()
+
+    if not caregiver_id:
+        return jsonify({"error": "Caregiver ID is required"}), 400
+
+    if invite_token and not patient_id:
+        try:
+            invite_data = invite_serializer.loads(invite_token, max_age=604800)
+            patient_id = invite_data["patient_id"]
+        except (BadSignature, SignatureExpired):
+            return jsonify({"error": "Invalid or expired invitation link"}), 400
+
+    if not patient_id:
+        return jsonify({"error": "Patient ID or invite token is required"}), 400
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """SELECT 1 FROM patientcaregiverlink
+               WHERE patient_id = %s AND caregiver_id = %s""",
+            (patient_id, caregiver_id),
+        )
+        if cursor.fetchone():
+            cursor.execute(
+                """UPDATE patientcaregiverlink
+                   SET status = 'active'
+                   WHERE patient_id = %s AND caregiver_id = %s""",
+                (patient_id, caregiver_id),
+            )
+        else:
+            cursor.execute(
+                """INSERT INTO patientcaregiverlink
+                       (patient_id, caregiver_id, can_view_dose_status, status, invited_at)
+                   VALUES (%s, %s, 1, 'active', NOW())""",
+                (patient_id, caregiver_id),
+            )
+        conn.commit()
+        return jsonify({"message": "Invitation accepted! You are now linked to the patient."}), 200
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 500
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@app.route("/api/caregiver/<int:caregiver_id>/patients", methods=["GET"])
+def get_caregiver_linked_patients(caregiver_id):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT p.patient_id,
+                      p.full_name,
+                      p.email,
+                      p.phone,
+                      DATE_FORMAT(pcl.invited_at, '%d/%m/%Y') AS linked_since
+               FROM patientcaregiverlink pcl
+               JOIN patient p ON pcl.patient_id = p.patient_id
+               WHERE pcl.caregiver_id = %s AND pcl.status = 'active'
+               ORDER BY pcl.invited_at DESC""",
+            (caregiver_id,),
+        )
+        return jsonify(cursor.fetchall()), 200
+    finally:
+        cursor.close()
+        conn.close()
 
 
 # ======================================
@@ -777,6 +894,73 @@ def acknowledge_help_request(request_id):
 # ======================================
 # DOSE LOGS (PATIENT <-> CAREGIVER)
 # ======================================
+def auto_mark_missed_doses(patient_id=None):
+    now = datetime.now()
+    cutoff_dt = now - timedelta(minutes=30)
+
+    # Between 00:00 and 00:29, nothing scheduled for today can be 30 minutes overdue yet
+    if cutoff_dt.date() < now.date():
+        return
+
+    today_str = now.strftime("%Y-%m-%d")
+    cutoff_time = cutoff_dt.strftime("%H:%M")
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        if patient_id:
+            cursor.execute(
+                """SELECT r.schedule_id, r.reminder_time
+                   FROM reminderschedule r
+                   JOIN medication m ON r.med_id = m.med_id
+                   WHERE m.patient_id = %s AND m.is_active = 1 AND r.is_active = 1""",
+                (patient_id,),
+            )
+        else:
+            cursor.execute(
+                """SELECT r.schedule_id, r.reminder_time
+                   FROM reminderschedule r
+                   JOIN medication m ON r.med_id = m.med_id
+                   WHERE m.is_active = 1 AND r.is_active = 1"""
+            )
+        schedules = cursor.fetchall()
+        if not schedules:
+            return
+
+        cursor.execute(
+            """SELECT schedule_id, COUNT(*) AS logged_count
+               FROM doselog
+               WHERE dose_date = %s
+               GROUP BY schedule_id""",
+            (today_str,),
+        )
+        logged_map = {row["schedule_id"]: row["logged_count"] for row in cursor.fetchall()}
+
+        inserted = False
+        for s in schedules:
+            sid = s["schedule_id"]
+            times = [t.strip()[:5] for t in (s["reminder_time"] or "").split(",") if t.strip()]
+            overdue_count = sum(1 for t in times if t <= cutoff_time)
+            already_logged = logged_map.get(sid, 0)
+
+            for _ in range(max(0, overdue_count - already_logged)):
+                cursor.execute(
+                    """INSERT INTO doselog (schedule_id, dose_date, status)
+                       VALUES (%s, %s, 'missed')""",
+                    (sid, today_str),
+                )
+                inserted = True
+
+        if inserted:
+            conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print("AUTO-MARK MISSED DOSES ERROR:", e)
+    finally:
+        cursor.close()
+        conn.close()
+
+
 @app.route("/api/dose-logs", methods=["POST"])
 def create_dose_log():
     data = request.get_json() or {}
@@ -825,6 +1009,7 @@ def create_dose_log():
 
 @app.route("/api/dose-logs/caregiver/<int:caregiver_id>", methods=["GET"])
 def get_caregiver_dose_logs(caregiver_id):
+    auto_mark_missed_doses()
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
@@ -856,6 +1041,7 @@ def get_caregiver_dose_logs(caregiver_id):
 
 @app.route("/api/caregiver/<int:caregiver_id>/missed-doses", methods=["GET"])
 def get_caregiver_missed_doses(caregiver_id):
+    auto_mark_missed_doses()
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     today_str = datetime.now().strftime("%Y-%m-%d")
@@ -1088,6 +1274,7 @@ def get_doctor_overview():
 
 @app.route("/api/doctor/patient-summary/<int:patient_id>", methods=["GET"])
 def get_patient_clinical_summary(patient_id):
+    auto_mark_missed_doses(patient_id)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
@@ -1262,7 +1449,7 @@ def add_doctor_consultation():
 
 
 # ======================================
-# PATIENT PORTAL: OWN PRE-VISIT SUMMARY & DOCTOR CONSULTATION NOTES
+# PATIENT PORTAL: OWN PRE-VISIT SUMMARY, CONSULTATIONS, CAREGIVERS & TODAY'S SCHEDULE
 # ======================================
 @app.route("/api/patient/<int:patient_id>/summary", methods=["GET"])
 def get_own_patient_summary(patient_id):
@@ -1297,20 +1484,127 @@ def get_patient_consultations(patient_id):
         conn.close()
 
 
+@app.route("/api/patient/<int:patient_id>/caregivers", methods=["GET"])
+def get_patient_linked_caregivers(patient_id):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT c.caregiver_id,
+                      c.full_name,
+                      c.email,
+                      c.phone,
+                      pcl.status,
+                      DATE_FORMAT(pcl.invited_at, '%d/%m/%Y') AS linked_since
+               FROM patientcaregiverlink pcl
+               JOIN caregiver c ON pcl.caregiver_id = c.caregiver_id
+               WHERE pcl.patient_id = %s AND pcl.status IN ('active', 'pending')
+               ORDER BY FIELD(pcl.status, 'active', 'pending'), pcl.invited_at DESC""",
+            (patient_id,),
+        )
+        return jsonify(cursor.fetchall()), 200
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@app.route("/api/patient/<int:patient_id>/today-schedule", methods=["GET"])
+def get_patient_today_schedule(patient_id):
+    auto_mark_missed_doses(patient_id)
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_time = datetime.now().strftime("%H:%M")
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """SELECT m.med_id,
+                      m.medication_name,
+                      m.strength,
+                      r.schedule_id,
+                      r.reminder_time
+               FROM medication m
+               JOIN reminderschedule r ON m.med_id = r.med_id
+               WHERE m.patient_id = %s AND m.is_active = 1 AND r.is_active = 1""",
+            (patient_id,),
+        )
+        schedules = cursor.fetchall()
+
+        cursor.execute(
+            """SELECT dl.schedule_id, dl.status
+               FROM doselog dl
+               JOIN reminderschedule r ON dl.schedule_id = r.schedule_id
+               JOIN medication m ON r.med_id = m.med_id
+               WHERE m.patient_id = %s AND dl.dose_date = %s
+               ORDER BY dl.dose_id ASC""",
+            (patient_id, today_str),
+        )
+        logs = cursor.fetchall()
+
+        logs_by_schedule = {}
+        for log in logs:
+            sid = log["schedule_id"]
+            logs_by_schedule.setdefault(sid, []).append((log["status"] or "").lower())
+
+        today_doses = []
+        for s in schedules:
+            sid = s["schedule_id"]
+            times = sorted([t.strip()[:5] for t in (s["reminder_time"] or "").split(",") if t.strip()])
+            sched_logs = logs_by_schedule.get(sid, [])
+
+            for idx, t in enumerate(times):
+                if idx < len(sched_logs):
+                    status = sched_logs[idx]
+                elif t <= now_time:
+                    status = "due"
+                else:
+                    status = "upcoming"
+
+                today_doses.append({
+                    "med_id": s["med_id"],
+                    "schedule_id": sid,
+                    "medication_name": s["medication_name"],
+                    "strength": s["strength"] or "",
+                    "time": t,
+                    "status": status,
+                })
+
+        today_doses.sort(key=lambda item: item["time"])
+        return jsonify(today_doses), 200
+    finally:
+        cursor.close()
+        conn.close()
+
+
 FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+def serve_text_file(relative_path, mimetype):
+    full_path = os.path.realpath(os.path.join(FRONTEND_DIR, relative_path))
+    if not full_path.startswith(os.path.realpath(FRONTEND_DIR)) or not os.path.isfile(full_path):
+        return jsonify({"error": "Not found"}), 404
+
+    with open(full_path, "r", encoding="utf-8") as f:
+        content = f.read().replace("http://127.0.0.1:5000", "")
+    return Response(content, mimetype=mimetype)
 
 
 @app.route("/")
 def serve_home():
-    return send_from_directory(FRONTEND_DIR, "index.html")
+    return serve_text_file("index.html", "text/html")
 
 
 @app.route("/<path:filename>")
 def serve_frontend(filename):
     if filename.lower().startswith("backend"):
         return jsonify({"error": "Not found"}), 404
+    if filename.lower().endswith(".html"):
+        return serve_text_file(filename, "text/html")
+    if filename.lower().endswith(".js"):
+        return serve_text_file(filename, "application/javascript")
     return send_from_directory(FRONTEND_DIR, filename)
 
 
 if __name__ == "__main__":
-   app.run(host="0.0.0.0", port=5000, debug=True)
+    port = int(os.getenv("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=True)

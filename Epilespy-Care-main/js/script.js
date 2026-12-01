@@ -304,7 +304,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (!res.ok || !Array.isArray(meds)) return;
 
                 const now = new Date();
-                const currentTime = now.toTimeString().slice(0, 5);
+                const nowMins = now.getHours() * 60 + now.getMinutes();
                 const today = now.toISOString().split("T")[0];
                 const handled = getHandledReminders();
 
@@ -318,8 +318,11 @@ document.addEventListener("DOMContentLoaded", () => {
                         .filter(Boolean);
 
                     for (const t of times) {
+                        const [h, m] = t.split(":").map(Number);
+                        const scheduledMins = h * 60 + m;
                         const key = `${med.med_id}-${today}-${t}`;
-                        if (currentTime >= t && !handled.includes(key)) {
+
+                        if (nowMins >= scheduledMins && nowMins < scheduledMins + 30 && !handled.includes(key)) {
                             dueMed = med;
                             dueTime = t;
                             break;
