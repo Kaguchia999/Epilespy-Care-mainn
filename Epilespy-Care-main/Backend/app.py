@@ -1,7 +1,7 @@
 # app.py - the backend server
 
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, date, timedelta
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
@@ -140,8 +140,6 @@ def delete_medication(med_id):
         conn.close()
 
     return jsonify({"message": "Medication schedule deleted successfully"}), 200
-
-
 # ======================================
 # PATIENT HEALTH RECORDS (SEIZURES + SYMPTOMS)
 # ======================================
@@ -149,7 +147,6 @@ def delete_medication(med_id):
 def get_health_records(patient_id):
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
-
     try:
         cursor.execute(
             """SELECT DATE_FORMAT(seizure_datetime, '%Y-%m-%d') AS record_date,
@@ -1427,6 +1424,18 @@ def add_doctor_consultation():
 
     if not doctor_id or not patient_id or not consultation_date or not diagnosis:
         return jsonify({"error": "Please select a patient, date, and clinical assessment."}), 400
+
+    try:
+        consult_date_obj = datetime.strptime(consultation_date, "%Y-%m-%d").date()
+        if consult_date_obj < date.today():
+            return jsonify({"error": "Consultation date cannot be in the past."}), 400
+
+        if follow_up_date:
+            follow_up_obj = datetime.strptime(follow_up_date, "%Y-%m-%d").date()
+            if follow_up_obj < consult_date_obj:
+                return jsonify({"error": "Next follow-up date cannot be earlier than the consultation date."}), 400
+    except ValueError:
+        return jsonify({"error": "Invalid date format. Please use YYYY-MM-DD."}), 400
 
     conn = get_connection()
     cursor = conn.cursor()

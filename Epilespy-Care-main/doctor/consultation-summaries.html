@@ -175,6 +175,7 @@
         const patientSearchInput = document.getElementById("patientSearchInput");
         const consultPatient = document.getElementById("consultPatient");
         const consultDate = document.getElementById("consultDate");
+        const followUpDate = document.getElementById("followUpDate");
         const consultSearchInput = document.getElementById("consultSearchInput");
         const consultationsTableBody = document.getElementById("consultationsTableBody");
         const patientSnapshot = document.getElementById("patientSnapshot");
@@ -184,7 +185,31 @@
         let allPatients = [];
         let allConsultations = [];
 
-        consultDate.value = new Date().toISOString().split("T")[0];
+        function getTodayLocalDate() {
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, "0");
+            const dd = String(now.getDate()).padStart(2, "0");
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        function initializeDateRestrictions() {
+            const todayStr = getTodayLocalDate();
+            consultDate.min = todayStr;
+            consultDate.value = todayStr;
+            followUpDate.min = todayStr;
+        }
+
+        initializeDateRestrictions();
+
+        consultDate.addEventListener("change", function() {
+            const todayStr = getTodayLocalDate();
+            const minFollowUp = this.value && this.value > todayStr ? this.value : todayStr;
+            followUpDate.min = minFollowUp;
+            if (followUpDate.value && followUpDate.value < minFollowUp) {
+                followUpDate.value = "";
+            }
+        });
 
         document.getElementById("logoutBtn").addEventListener("click", function() {
             localStorage.removeItem("doctor_id");
@@ -356,12 +381,23 @@
                 return;
             }
 
+            const todayStr = getTodayLocalDate();
+            if (!consultDate.value || consultDate.value < todayStr) {
+                alert("Consultation date cannot be in the past. Please select today or a future date.");
+                return;
+            }
+
+            if (followUpDate.value && followUpDate.value < consultDate.value) {
+                alert("Next follow-up date cannot be earlier than the consultation date.");
+                return;
+            }
+
             const payload = {
                 doctor_id: Number(doctorId),
                 patient_id: Number(consultPatient.value),
                 consultation_date: consultDate.value,
                 diagnosis: document.getElementById("diagnosis").value.trim(),
-                follow_up_date: document.getElementById("followUpDate").value,
+                follow_up_date: followUpDate.value,
                 treatment_plan: document.getElementById("treatmentPlan").value.trim(),
                 notes: document.getElementById("consultNotes").value.trim()
             };
@@ -377,7 +413,7 @@
                 if (response.ok) {
                     alert(result.message);
                     consultForm.reset();
-                    consultDate.value = new Date().toISOString().split("T")[0];
+                    initializeDateRestrictions();
                     patientSearchInput.value = "";
                     renderPatientOptions(allPatients);
                     patientSnapshot.style.display = "none";
