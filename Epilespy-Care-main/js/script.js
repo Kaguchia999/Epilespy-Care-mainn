@@ -519,4 +519,475 @@ document.addEventListener("DOMContentLoaded", () => {
         checkCaregiverDoseUpdates();
         setInterval(checkCaregiverDoseUpdates, 60000);
     }
+
+    // ======================================
+    // 7. DOCTOR CONSULTATION SUMMARIES & CLINICAL CHARTS (consultation-summaries.html)
+    // ======================================
+    const consultForm = document.getElementById("consultationForm");
+    if (consultForm) {
+        const patientSearchInput = document.getElementById("patientSearchInput");
+        const consultPatient = document.getElementById("consultPatient");
+        const consultDate = document.getElementById("consultDate");
+        const followUpDate = document.getElementById("followUpDate");
+        const consultSearchInput = document.getElementById("consultSearchInput");
+        const consultationsTableBody = document.getElementById("consultationsTableBody");
+        const patientSnapshot = document.getElementById("patientSnapshot");
+        const snapshotMetrics = document.getElementById("snapshotMetrics");
+        const snapshotFullLink = document.getElementById("snapshotFullLink");
+        const logoutBtn = document.getElementById("logoutBtn");
+
+        let allPatients = [];
+        let allConsultations = [];
+        let adherenceChartInstance = null;
+        let seizureChartInstance = null;
+
+        function getTodayLocalDate() {
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, "0");
+            const dd = String(now.getDate()).padStart(2, "0");
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        function initializeDateRestrictions() {
+            const todayStr = getTodayLocalDate();
+            consultDate.min = todayStr;
+            consultDate.value = todayStr;
+            followUpDate.min = todayStr;
+        }
+
+        initializeDateRestrictions();
+
+        consultDate.addEventListener("change", () => {
+            const todayStr = getTodayLocalDate();
+            const minFollowUp = consultDate.value && consultDate.value > todayStr ? consultDate.value : todayStr;
+            followUpDate.min = minFollowUp;
+            if (followUpDate.value && followUpDate.value < minFollowUp) {
+                followUpDate.value = "";
+            }
+        });
+
+        if (logoutBtn) {
+            logoutBtn.addEventListener("click", () => {
+                localStorage.removeItem("doctor_id");
+                localStorage.removeItem("full_name");
+                localStorage.removeItem("role");
+            });
+        }
+
+        function esc(value) {
+            return String(value ?? "-")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function renderFallbackDoughnut(container, takenCount, missedCount) {
+            const total = takenCount + missedCount;
+            const pct = total > 0 ? Math.round((takenCount / total) * 100) : 0;
+            const radius = 52;
+            const circumference = 2 * Math.PI * radius;
+            const takenDash = total > 0 ? (takenCount / total) * circumference : 0;
+
+            container.innerHTML = `
+                <div style="display:flex; align-items:center; gap:18px;">
+                    <svg width="130" height="130" viewBox="0 0 130 130">
+                        <circle cx="65" cy="65" r="${radius}" fill="none" stroke="#d9534f" stroke-width="16" />
+                        <circle cx="65" cy="65" r="${radius}" fill="none" stroke="#6b3fa0" stroke-width="16"
+                            stroke-dasharray="${takenDash} ${circumference}"
+                            transform="rotate(-90 65 65)" />
+                        <text x="65" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#3a324a">${pct}%</text>
+                        <text x="65" y="79" text-anchor="middle" font-size="10" fill="#6e6480">Adherence</text>
+                    </svg>
+                    <div style="font-size:13px; line-height:1.8;">
+                        <div><span style="display:inline-block;width:10px;height:10px;background:#6b3fa0;border-radius:50%;margin-right:6px;"></span>Taken (${takenCount})</div>
+                        <div><span style="display:inline-block;width:10px;height:10px;background:#d9534f;border-radius:50%;margin-right:6px;"></span>Missed (${missedCount})</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderFallbackBars(container, countsByDate) {
+            const entries = Object.entries(countsByDate);
+            const maxVal = Math.max(...entries.map(([, count]) => count), 2) + 1;
+
+            const barsHtml = entries
+                .map(([dateLabel, count]) => {
+                    const heightPct = Math.round((count / maxVal) * 115);
+                    return `
+                        <div style="display:flex; flex-direction:column; align-items:center; flex:1; max-width:72px;">
+                            <span style="font-size:11px; font-weight:700; color:#522d80; margin-bottom:4px;">${count}</span>
+                            <div style="width:32px; height:${heightPct}px; background:#6b3fa0; border-radius:6px 6px 0 0;"></div>
+                            <span style="font-size:11px; color:#555; margin-top:6px;">${esc(dateLabel)}</span>
+                        </div>
+                    `;
+                })
+                .join("");
+
+            container.innerHTML = `<div style="display:flex; align-items:flex-end; justify-content:center; gap:24px; width:100%; height:155px; padding-top:10px;">${barsHtml}</div>`;
+        }
+
+        function renderSnapshotCharts(data) {
+            // 1. Medication Adherence Doughnut Chart
+            const doseLogs = data.dose_logs || [];
+            const adherenceWrap = document.getElementById("adherenceWrap");
+            const adherenceEmpty = document.getElementById("adherenceEmptyNote");
+
+            if (adherenceChartInstance) {
+                adherenceChartInstance.destroy();
+                adherenceChartInstance = null;
+            }
+
+            if (doseLogs.length === 0) {
+                adherenceWrap.style.display = "none";
+                adherenceEmpty.style.display = "block";
+            } else {
+                adherenceWrap.style.display = "flex";
+                adherenceEmpty.style.display = "none";
+
+                const takenCount = doseLogs.filter((d) => (d.status || "").toLowerCase() === "taken").length;
+                const missedCount = doseLogs.filter((d) => (d.status || "").toLowerCase() === "missed").length;
+                const totalCount = takenCount + missedCount;
+                const adherencePct = totalCount > 0 ? Math.round((takenCount / totalCount) * 100) : 0;
+
+                if (typeof window.Chart === "function") {
+                    adherenceWrap.innerHTML = '<canvas id="snapshotAdherenceChart"></canvas>';
+                    const adherenceCanvas = document.getElementById("snapshotAdherenceChart");
+
+                    const centerTextPlugin = {
+                        id: "centerTextPlugin",
+                        afterDraw(chart) {
+                            const { ctx, chartArea } = chart;
+                            if (!chartArea) return;
+                            const centerX = (chartArea.left + chartArea.right) / 2;
+                            const centerY = (chartArea.top + chartArea.bottom) / 2;
+
+                            ctx.save();
+                            ctx.textAlign = "center";
+                            ctx.textBaseline = "middle";
+                            ctx.font = "700 18px sans-serif";
+                            ctx.fillStyle = "#3a324a";
+                            ctx.fillText(`${adherencePct}%`, centerX, centerY - 7);
+
+                            ctx.font = "500 11px sans-serif";
+                            ctx.fillStyle = "#6e6480";
+                            ctx.fillText("Adherence", centerX, centerY + 11);
+                            ctx.restore();
+                        }
+                    };
+
+                    adherenceChartInstance = new window.Chart(adherenceCanvas, {
+                        type: "doughnut",
+                        data: {
+                            labels: [`Taken (${takenCount})`, `Missed (${missedCount})`],
+                            datasets: [{
+                                data: [takenCount, missedCount],
+                                backgroundColor: ["#6b3fa0", "#d9534f"],
+                                borderWidth: 2,
+                                borderColor: "#ffffff"
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            cutout: "68%",
+                            plugins: {
+                                legend: {
+                                    position: "bottom",
+                                    labels: {
+                                        usePointStyle: true,
+                                        padding: 14,
+                                        font: { size: 12 }
+                                    }
+                                }
+                            }
+                        },
+                        plugins: [centerTextPlugin]
+                    });
+                } else {
+                    renderFallbackDoughnut(adherenceWrap, takenCount, missedCount);
+                }
+            }
+
+            // 2. Seizure Frequency Bar Chart
+            const seizures = data.seizures || [];
+            const seizureWrap = document.getElementById("seizureWrap");
+            const seizureEmpty = document.getElementById("seizureEmptyNote");
+
+            if (seizureChartInstance) {
+                seizureChartInstance.destroy();
+                seizureChartInstance = null;
+            }
+
+            if (seizures.length === 0) {
+                seizureWrap.style.display = "none";
+                seizureEmpty.style.display = "block";
+            } else {
+                seizureWrap.style.display = "flex";
+                seizureEmpty.style.display = "none";
+
+                const countsByDate = {};
+                [...seizures].reverse().forEach((s) => {
+                    const dt = s.record_date || "Unknown";
+                    countsByDate[dt] = (countsByDate[dt] || 0) + 1;
+                });
+
+                const counts = Object.values(countsByDate);
+                const maxSeizures = Math.max(...counts, 2);
+
+                if (typeof window.Chart === "function") {
+                    seizureWrap.innerHTML = '<canvas id="snapshotSeizureChart"></canvas>';
+                    const seizureCanvas = document.getElementById("snapshotSeizureChart");
+                    seizureChartInstance = new window.Chart(seizureCanvas, {
+                        type: "bar",
+                        data: {
+                            labels: Object.keys(countsByDate),
+                            datasets: [{
+                                label: "Seizures Logged",
+                                data: counts,
+                                backgroundColor: "#6b3fa0",
+                                hoverBackgroundColor: "#522d80",
+                                borderRadius: 6,
+                                maxBarThickness: 36
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                x: {
+                                    grid: { display: false },
+                                    ticks: { maxRotation: 0 }
+                                },
+                                y: {
+                                    beginAtZero: true,
+                                    suggestedMax: maxSeizures + 1,
+                                    ticks: {
+                                        stepSize: 1,
+                                        precision: 0
+                                    }
+                                }
+                            },
+                            plugins: {
+                                legend: { display: false }
+                            }
+                        }
+                    });
+                } else {
+                    renderFallbackBars(seizureWrap, countsByDate);
+                }
+            }
+        }
+
+        async function loadPatientSnapshot(patientId) {
+            if (!patientId) {
+                patientSnapshot.style.display = "none";
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/api/doctor/patient-summary/${patientId}`);
+                if (!response.ok) return;
+                const data = await response.json();
+
+                const adherence = data.stats.adherence_rate !== null
+                    ? `${data.stats.adherence_rate}%`
+                    : "No logs";
+
+                snapshotMetrics.innerHTML = `
+                    <span><strong>Patient:</strong> ${esc(data.patient.full_name)}</span>
+                    <span><strong>Active Meds:</strong> ${data.stats.active_medications}</span>
+                    <span><strong>Seizures Logged:</strong> ${data.stats.total_seizures}</span>
+                    <span><strong>Adherence:</strong> ${adherence}</span>
+                `;
+                snapshotFullLink.href = `shared-summaries.html?patient_id=${patientId}`;
+                patientSnapshot.style.display = "block";
+                renderSnapshotCharts(data);
+            } catch (error) {
+                console.error("Load snapshot error:", error);
+            }
+        }
+
+        function renderPatientOptions(patientsList, selectedId = "") {
+            if (patientsList.length === 0) {
+                consultPatient.innerHTML = '<option value="">No matching patients found</option>';
+                patientSnapshot.style.display = "none";
+                return;
+            }
+
+            consultPatient.innerHTML =
+                '<option value="">-- Select a patient --</option>' +
+                patientsList.map((p) =>
+                    `<option value="${p.patient_id}">${esc(p.full_name)} (${esc(p.email)})</option>`
+                ).join("");
+
+            if (selectedId && patientsList.some((p) => String(p.patient_id) === String(selectedId))) {
+                consultPatient.value = selectedId;
+            } else if (patientsList.length === 1 && patientSearchInput.value.trim() !== "") {
+                consultPatient.value = patientsList[0].patient_id;
+                loadPatientSnapshot(patientsList[0].patient_id);
+            }
+        }
+
+        async function loadPatientsDropdown() {
+            try {
+                const response = await fetch(`${API_BASE}/api/doctor/overview`);
+                const data = await response.json();
+
+                allPatients = data.patients || [];
+                const preselected = new URLSearchParams(window.location.search).get("patient_id") || "";
+                renderPatientOptions(allPatients, preselected);
+
+                if (preselected) {
+                    loadPatientSnapshot(preselected);
+                }
+            } catch (error) {
+                console.error("Load patients dropdown error:", error);
+                consultPatient.innerHTML = '<option value="">Could not load patients</option>';
+            }
+        }
+
+        patientSearchInput.addEventListener("input", () => {
+            const q = patientSearchInput.value.trim().toLowerCase();
+            const currentSelected = consultPatient.value;
+
+            const filtered = allPatients.filter((p) =>
+                (p.full_name || "").toLowerCase().includes(q) ||
+                (p.email || "").toLowerCase().includes(q)
+            );
+
+            renderPatientOptions(filtered, currentSelected);
+        });
+
+        function renderConsultations(list) {
+            if (list.length === 0) {
+                consultationsTableBody.innerHTML =
+                    '<tr><td colspan="7" class="empty-message">No consultation summaries found.</td></tr>';
+                return;
+            }
+
+            consultationsTableBody.innerHTML = list.map((rec) => `
+                <tr>
+                    <td><strong>${esc(rec.consultation_date)}</strong></td>
+                    <td>${esc(rec.patient_name)}</td>
+                    <td>${esc(rec.diagnosis)}</td>
+                    <td>${esc(rec.treatment_plan || "-")}</td>
+                    <td>${esc(rec.follow_up_date || "-")}</td>
+                    <td>${esc(rec.doctor_name)}</td>
+                    <td>
+                        <button type="button" class="btn-sm btn-view view-consult-btn" data-id="${rec.consultation_id}">View</button>
+                    </td>
+                </tr>
+            `).join("");
+        }
+
+        consultationsTableBody.addEventListener("click", (event) => {
+            const btn = event.target.closest(".view-consult-btn");
+            if (!btn) return;
+
+            const consultationId = Number(btn.dataset.id);
+            const rec = allConsultations.find((c) => c.consultation_id === consultationId);
+            if (!rec) return;
+
+            alert(
+                `Consultation Summary\n\n` +
+                `Date: ${rec.consultation_date}\n` +
+                `Patient: ${rec.patient_name}\n` +
+                `Doctor: ${rec.doctor_name}\n` +
+                `Assessment: ${rec.diagnosis}\n` +
+                `Treatment Plan: ${rec.treatment_plan || "None specified"}\n` +
+                `Additional Notes: ${rec.notes || "None"}\n` +
+                `Next Follow-Up: ${rec.follow_up_date || "Not scheduled"}`
+            );
+        });
+
+        async function loadConsultations() {
+            try {
+                const response = await fetch(`${API_BASE}/api/doctor/consultations`);
+                if (!response.ok) throw new Error(`Server returned ${response.status}`);
+
+                allConsultations = await response.json();
+                renderConsultations(allConsultations);
+            } catch (error) {
+                console.error("Load consultations error:", error);
+                consultationsTableBody.innerHTML =
+                    '<tr><td colspan="7" class="empty-message">Could not load consultations from backend.</td></tr>';
+            }
+        }
+
+        consultPatient.addEventListener("change", () => {
+            loadPatientSnapshot(consultPatient.value);
+        });
+
+        consultSearchInput.addEventListener("input", () => {
+            const q = consultSearchInput.value.trim().toLowerCase();
+            const filtered = allConsultations.filter((rec) =>
+                (rec.patient_name || "").toLowerCase().includes(q) ||
+                (rec.diagnosis || "").toLowerCase().includes(q) ||
+                (rec.doctor_name || "").toLowerCase().includes(q) ||
+                (rec.treatment_plan || "").toLowerCase().includes(q)
+            );
+            renderConsultations(filtered);
+        });
+
+        consultForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const doctorId = localStorage.getItem("doctor_id");
+            if (!doctorId) {
+                alert("Please log in as an approved doctor first.");
+                window.location.href = "login.html";
+                return;
+            }
+
+            const todayStr = getTodayLocalDate();
+            if (!consultDate.value || consultDate.value < todayStr) {
+                alert("Consultation date cannot be in the past. Please select today or a future date.");
+                return;
+            }
+
+            if (followUpDate.value && followUpDate.value < consultDate.value) {
+                alert("Next follow-up date cannot be earlier than the consultation date.");
+                return;
+            }
+
+            const payload = {
+                doctor_id: Number(doctorId),
+                patient_id: Number(consultPatient.value),
+                consultation_date: consultDate.value,
+                diagnosis: document.getElementById("diagnosis").value.trim(),
+                follow_up_date: followUpDate.value,
+                treatment_plan: document.getElementById("treatmentPlan").value.trim(),
+                notes: document.getElementById("consultNotes").value.trim()
+            };
+
+            try {
+                const response = await fetch(`${API_BASE}/api/doctor/consultations`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                if (response.ok) {
+                    alert(result.message);
+                    consultForm.reset();
+                    initializeDateRestrictions();
+                    patientSearchInput.value = "";
+                    renderPatientOptions(allPatients);
+                    patientSnapshot.style.display = "none";
+                    loadConsultations();
+                } else {
+                    alert(result.error || result.message || "Could not save consultation summary.");
+                }
+            } catch (error) {
+                console.error("Save consultation error:", error);
+                alert("Could not connect to the backend.");
+            }
+        });
+
+        loadPatientsDropdown();
+        loadConsultations();
+    }
 });
